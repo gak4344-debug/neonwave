@@ -938,6 +938,30 @@
       background: rgba(34, 197, 94, 0.12);
     }
 
+    .pill-mini.preview {
+      color: #fde68a;
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.14);
+    }
+
+    .source-tag.preview {
+      background: rgba(245, 158, 11, 0.85);
+      color: #090612;
+      border-color: rgba(253, 230, 138, 0.6);
+    }
+
+    .unmatched-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: rgba(245, 158, 11, 0.08);
+      border: 1px dashed rgba(245, 158, 11, 0.4);
+      flex-wrap: wrap;
+    }
+
     .row-dur {
       text-align: right;
       font-size: 12px;
@@ -1650,6 +1674,7 @@
 
           <div class="chips-row" id="genreChips">
             <button class="chip active" data-genre="all">Все треки</button>
+            <button class="chip" data-genre="ru">Русское (RU)</button>
             <button class="chip" data-genre="Electronic">Electronic</button>
             <button class="chip" data-genre="Synthwave">Synthwave</button>
             <button class="chip" data-genre="Hip-Hop/Rap">Hip-Hop</button>
@@ -1664,6 +1689,15 @@
             </div>
           </div>
           <div class="cards-grid" id="demoTracksGrid"></div>
+
+          <div class="section-head">
+            <div>
+              <div class="section-title">Русское (RU): Audius и 30с превью iTunes</div>
+              <div class="section-sub" id="ruSectionLabel">Полные треки из Audius + официальные 30-секундные превью iTunes RU</div>
+            </div>
+            <button class="btn-secondary" id="refreshRuBtn">Обновить RU</button>
+          </div>
+          <div class="cards-grid" id="ruTracksGrid"></div>
 
           <div class="section-head">
             <div>
@@ -1695,7 +1729,8 @@
           </div>
           <div class="chips-row" id="searchSourceFilters">
             <button class="chip active" data-source="all">Все источники</button>
-            <button class="chip" data-source="audius">Audius</button>
+            <button class="chip" data-source="audius">Audius (полные)</button>
+            <button class="chip" data-source="itunes">iTunes RU (30с)</button>
             <button class="chip" data-source="jamendo">Jamendo</button>
             <button class="chip" data-source="local">Локальные</button>
             <button class="chip" data-source="demo">Демо</button>
@@ -2020,6 +2055,7 @@
   </div>
 
   <input type="file" id="playlistFileInput" accept=".json,.m3u8,.m3u,.txt,application/json,text/plain" style="display:none" />
+  <input type="file" id="attachTrackFileInput" accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a" style="display:none" />
 
   <!-- EXPORT PLAYLIST MODAL -->
   <div class="modal-backdrop" id="exportModal">
@@ -2060,17 +2096,17 @@
       <input type="text" class="input-field" id="importTextPlName" placeholder="Название нового плейлиста (например, Моя подборка)" />
       <div style="font-size:12px;color:var(--text-muted)">Порядок в строках:</div>
       <div class="chips-row" id="importOrderChips" style="margin-bottom:0">
-        <button type="button" class="chip active" data-order="title-artist">Название - Исполнитель</button>
-        <button type="button" class="chip" data-order="artist-title">Исполнитель - Название</button>
+        <button type="button" class="chip" data-order="title-artist">Название - Исполнитель</button>
+        <button type="button" class="chip active" data-order="artist-title">Исполнитель - Название</button>
         <button type="button" class="chip" data-order="auto">Автоопределение</button>
       </div>
-      <textarea class="input-field" id="importTextArea" rows="6" style="resize:vertical;font-family:monospace;font-size:12.5px" placeholder="Вставьте по одному треку на строку, например:
-Midnight Drive - NEONWAVE Synth
-Blinding Lights - The Weeknd
-Cyber Rain – Electric Horizon"></textarea>
+      <textarea class="input-field" id="importTextArea" rows="6" style="resize:vertical;font-family:monospace;font-size:12.5px" placeholder="Вставьте нумерованный или обычный список (до 100+ треков):
+1. madk1d - вредно
+2. паранойя, королевский XVII, tewiq - подиум
+3. ЭЛЕВЕН ЭЙТ - ФРУКТОВЫЙ"></textarea>
       <div id="importProgressBox" style="display:none;padding:10px 12px;border-radius:12px;background:var(--bg-card);border:1px solid var(--border);font-size:12.5px"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn-primary" id="runTextImportBtn" style="flex:1">Найти на Audius и создать</button>
+        <button class="btn-primary" id="runTextImportBtn" style="flex:1">Найти (Audius + iTunes RU) и создать</button>
         <button class="btn-secondary" id="importTextSwitchFileBtn">Загрузить .txt/.m3u8/.json</button>
       </div>
     </div>
@@ -2367,6 +2403,8 @@ Cyber Rain – Electric Horizon"></textarea>
       // Runtime session state
       let audiusNode = null;
       let audiusTrending = [];
+      let ruTracks = [];
+      let pendingAttachUnmatched = null; // { playlistId, idx, label }
       let searchResults = [];
       let searchSourceFilter = 'all';
       let currentGenre = 'all';
@@ -2375,7 +2413,7 @@ Cyber Rain – Electric Horizon"></textarea>
       let editingPlaylistId = null;
       let pendingTrackForPl = null;
       let exportTarget = null; // { type: 'playlist'|'liked'|'all', playlistId?: string }
-      let importLineOrder = 'title-artist';
+      let importLineOrder = 'artist-title';
       let deferredInstallPrompt = null;
 
       // Player state
@@ -2690,6 +2728,87 @@ Cyber Rain – Electric Horizon"></textarea>
         renderHome();
       }
 
+      function normalizeItunesTrack(t) {
+        const art = (t.artworkUrl100 || '').replace('100x100bb', '480x480bb');
+        return {
+          id: 'itu_' + t.trackId,
+          rawId: t.trackId,
+          title: t.trackName || 'Без названия',
+          artist: t.artistName || 'Неизвестный артист',
+          genre: t.primaryGenreName || 'RU',
+          duration: Math.round((Number(t.trackTimeMillis) || 30000) / 1000),
+          previewDuration: 30,
+          isPreview: true,
+          source: 'itunes',
+          artwork: art,
+          streamUrl: t.previewUrl || '',
+          downloadUrl: '',
+          colorA: '#9d174d',
+          colorB: '#f59e0b'
+        };
+      }
+
+      async function searchItunesRU(query, limit) {
+        try {
+          const url = 'https://itunes.apple.com/search?term=' + encodeURIComponent(query) +
+            '&entity=song&country=RU&limit=' + (limit || 6);
+          const res = await fetch(url);
+          if (!res.ok) return [];
+          const json = await res.json();
+          if (!Array.isArray(json.results)) return [];
+          return json.results.filter(t => t.previewUrl).map(normalizeItunesTrack);
+        } catch (e) {
+          return [];
+        }
+      }
+
+      async function loadRuTracks() {
+        const label = document.getElementById('ruSectionLabel');
+        if (label) label.textContent = 'Загрузка русских треков (Audius + iTunes RU)...';
+        const collected = [];
+        const seen = new Set();
+        const pushUnique = (t) => {
+          if (t && t.id && !seen.has(t.id)) {
+            seen.add(t.id);
+            collected.push(t);
+          }
+        };
+
+        // 1. Audius full Russian / phonk tracks
+        try {
+          const node = await discoverAudiusNode(false);
+          const queries = ['russian phonk', 'русский рэп', 'фонк'];
+          for (const q of queries) {
+            try {
+              const res = await fetch(node + '/v1/tracks/search?query=' + encodeURIComponent(q) + '&app_name=NEONWAVE&limit=4');
+              if (res.ok) {
+                const json = await res.json();
+                if (Array.isArray(json.data)) {
+                  json.data.slice(0, 3).forEach(t => pushUnique(normalizeAudiusTrack(t, node)));
+                }
+              }
+            } catch (e) {}
+          }
+        } catch (e) {}
+
+        // 2. Official iTunes RU 30s previews with real covers
+        const ruQueries = ['madk1d', 'русский рэп', 'фонк'];
+        for (const q of ruQueries) {
+          const list = await searchItunesRU(q, 3);
+          list.forEach(pushUnique);
+        }
+
+        ruTracks = collected.slice(0, 18);
+        if (label) {
+          const fullCnt = ruTracks.filter(t => !t.isPreview).length;
+          const prevCnt = ruTracks.filter(t => t.isPreview).length;
+          label.textContent = ruTracks.length
+            ? ('Загружено: ' + fullCnt + ' полных (Audius) · ' + prevCnt + ' превью 30с (iTunes RU)')
+            : 'Не удалось загрузить онлайн-каталог RU (проверьте интернет)';
+        }
+        renderHome();
+      }
+
       async function searchAllSources(query) {
         const q = (query || '').trim();
         const ql = q.toLowerCase();
@@ -2724,6 +2843,12 @@ Cyber Rain – Electric Horizon"></textarea>
           } catch (e) {
             // fail gracefully
           }
+
+          // iTunes RU official 30s previews (no API key required)
+          try {
+            const ituList = await searchItunesRU(q, 10);
+            ituList.forEach(t => results.push(t));
+          } catch (e) {}
 
           // Optional Jamendo API
           if (acc.jamendoKey) {
@@ -3175,7 +3300,7 @@ Cyber Rain – Electric Horizon"></textarea>
         return '<div class="track-card ' + (playing ? 'playing' : '') + '" data-play-id="' + escHtml(track.id) + '" data-list="' + escHtml(listKey) + '">' +
           '<div class="cover-wrap">' +
             coverHtml(track, 32) +
-            '<span class="source-tag">' + escHtml(track.source === 'demo' ? 'Synth' : track.source) + '</span>' +
+            '<span class="source-tag ' + (track.isPreview ? 'preview' : '') + '">' + escHtml(track.isPreview ? '30с превью' : (track.source === 'demo' ? 'Synth' : track.source)) + '</span>' +
             '<button class="cover-play-btn" title="Воспроизвести" data-play-id="' + escHtml(track.id) + '" data-list="' + escHtml(listKey) + '">' +
               (playing && isPlaying
                 ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>'
@@ -3214,7 +3339,7 @@ Cyber Rain – Electric Horizon"></textarea>
             '<div class="row-artist">' + escHtml(track.artist) + '</div>' +
           '</div>' +
           '<div class="row-meta">' +
-            '<span class="pill-mini">' + escHtml(track.source === 'demo' ? 'Synth' : track.source) + '</span>' +
+            '<span class="pill-mini ' + (track.isPreview ? 'preview' : '') + '">' + escHtml(track.isPreview ? '30с превью' : (track.source === 'demo' ? 'Synth' : track.source)) + '</span>' +
             (saved ? '<span class="pill-mini offline">Офлайн</span>' : '') +
           '</div>' +
           '<div class="row-dur">' + (track.duration ? formatTime(track.duration) : 'Audio') + '</div>' +
@@ -3242,6 +3367,7 @@ Cyber Rain – Electric Horizon"></textarea>
         const pools = [
           DEMO_TRACKS,
           audiusTrending,
+          ruTracks,
           searchResults,
           acc.liked,
           acc.history,
@@ -3263,6 +3389,7 @@ Cyber Rain – Electric Horizon"></textarea>
         const acc = currentAccount();
         if (key === 'demo') return DEMO_TRACKS;
         if (key === 'trending') return audiusTrending;
+        if (key === 'ru') return ruTracks;
         if (key === 'recent') return acc.history;
         if (key === 'search') return searchResults;
         if (key === 'liked') return acc.liked;
@@ -3282,7 +3409,19 @@ Cyber Rain – Electric Horizon"></textarea>
         document.getElementById('demoTracksGrid').innerHTML = (demoFiltered.length ? demoFiltered : DEMO_TRACKS)
           .map(t => trackCardHtml(t, 'demo')).join('');
 
-        const audFiltered = currentGenre === 'all'
+        const ruGrid = document.getElementById('ruTracksGrid');
+        if (ruGrid) {
+          if (ruTracks.length > 0) {
+            ruGrid.innerHTML = ruTracks.map(t => trackCardHtml(t, 'ru')).join('');
+          } else {
+            ruGrid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">' +
+              '<h3>Русские треки загружаются или сеть недоступна</h3>' +
+              '<p style="font-size:13px">Нажмите «Обновить RU» или воспользуйтесь «Импорт текстом».</p>' +
+            '</div>';
+          }
+        }
+
+        const audFiltered = currentGenre === 'all' 
           ? audiusTrending
           : audiusTrending.filter(t => (t.genre || '').toLowerCase().includes(currentGenre.toLowerCase()));
         const audGrid = document.getElementById('audiusTrendingGrid');
@@ -3357,13 +3496,19 @@ Cyber Rain – Electric Horizon"></textarea>
             unmBox.innerHTML = '<div style="margin-bottom:12px;padding:12px 14px;border-radius:14px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.35)">' +
               '<div style="font-size:12.5px;font-weight:700;color:#fcd34d;margin-bottom:6px">Не найдено автоматически (' + pl.unmatched.length + '):</div>' +
               '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
-              pl.unmatched.map((line, idx) =>
-                '<span class="pill-mini" style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px">' +
-                '<span>' + escHtml(line) + '</span>' +
-                '<button data-search-unmatched="' + escHtml(line) + '" style="color:var(--accent-2);font-weight:700" title="Найти вручную">🔍</button>' +
-                '<button data-del-unmatched="' + idx + '" style="color:var(--text-dim)" title="Убрать">×</button>' +
-                '</span>'
-              ).join('') +
+              pl.unmatched.map((line, idx) => {
+                const enc = encodeURIComponent(line);
+                return '<div class="unmatched-row" style="width:100%">' +
+                  '<span style="font-size:12.5px;font-weight:600;color:var(--text-main)">' + escHtml(line) + '</span>' +
+                  '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+                    '<button class="btn-secondary" style="padding:4px 10px;font-size:11.5px" data-attach-unmatched="' + idx + '">Прикрепить MP3</button>' +
+                    '<button class="btn-secondary" style="padding:4px 10px;font-size:11.5px" data-search-unmatched="' + escHtml(line) + '">Поиск в приложении</button>' +
+                    '<a class="btn-secondary" style="padding:4px 10px;font-size:11.5px;text-decoration:none" href="https://music.youtube.com/search?q=' + enc + '" target="_blank" rel="noopener">YouTube</a>' +
+                    '<a class="btn-secondary" style="padding:4px 10px;font-size:11.5px;text-decoration:none" href="https://soundcloud.com/search?q=' + enc + '" target="_blank" rel="noopener">SoundCloud</a>' +
+                    '<button class="mini-btn" data-del-unmatched="' + idx + '" title="Убрать">×</button>' +
+                  '</div>' +
+                '</div>';
+              }).join('') +
               '</div></div>';
           } else {
             unmBox.innerHTML = '';
@@ -3634,39 +3779,59 @@ Cyber Rain – Electric Horizon"></textarea>
         document.getElementById('exportModal').classList.remove('open');
       }
 
+      function cleanCensored(str) {
+        return String(str || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
+      }
+
       function parseTrackLine(rawLine, order) {
-        const line = rawLine.replace(/^\s*\d+[\.\)\]]\s*/, '').trim();
+        const line = rawLine
+          .replace(/^\s*(?:\d+[\.\)\]\-\u2013\u2014]+|[•·\-*]+)\s+/, '')
+          .trim();
         if (!line || line.startsWith('#')) return null;
         const m = line.match(/^(.+?)\s+[\-\u2013\u2014]+\s+(.+)$/);
-        if (!m) return { raw: line, partA: line, partB: '', query: line };
+        if (!m) {
+          const clean = cleanCensored(line);
+          return { raw: line, title: clean, artist: '', firstArtist: '', query: clean };
+        }
         const a = m[1].trim();
         const b = m[2].trim();
-        if (order === 'title-artist') {
-          return { raw: line, title: a, artist: b, query: a + ' ' + b };
-        }
+        let title = a;
+        let artist = b;
         if (order === 'artist-title') {
-          return { raw: line, title: b, artist: a, query: a + ' ' + b };
+          artist = a;
+          title = b;
         }
-        return { raw: line, partA: a, partB: b, query: a + ' ' + b };
+        const firstArtist = artist.split(/[,/]|feat\.?|ft\.?/i)[0].trim();
+        const cleanTitle = cleanCensored(title.split('/')[0]);
+        const cleanFirstArtist = cleanCensored(firstArtist);
+        return {
+          raw: line,
+          title: cleanTitle,
+          artist: cleanCensored(artist),
+          firstArtist: cleanFirstArtist,
+          query: (cleanFirstArtist ? cleanFirstArtist + ' ' : '') + cleanTitle
+        };
       }
 
       async function findBestMatchForLine(parsed, node) {
         const qLower = parsed.query.toLowerCase();
-        // 1. Check local/demo/trending first
+        const tLower = (parsed.title || '').toLowerCase();
+        const aLower = (parsed.firstArtist || parsed.artist || '').toLowerCase();
+
+        // 1. Check local/demo/trending/ru pool first
         const acc = currentAccount();
-        const localPool = [...DEMO_TRACKS, ...acc.offlineTracks, ...audiusTrending];
+        const localPool = [...DEMO_TRACKS, ...acc.offlineTracks, ...audiusTrending, ...ruTracks];
         const exactLocal = localPool.find(t => {
           const tt = (t.title || '').toLowerCase();
           const ta = (t.artist || '').toLowerCase();
-          if (parsed.title && parsed.artist) {
-            return (tt.includes(parsed.title.toLowerCase()) && ta.includes(parsed.artist.toLowerCase())) ||
-                   (tt.includes(parsed.artist.toLowerCase()) && ta.includes(parsed.title.toLowerCase()));
+          if (tLower && aLower) {
+            return (tt.includes(tLower) && ta.includes(aLower)) || (tt.includes(aLower) && ta.includes(tLower));
           }
           return tt === qLower || (tt && qLower.includes(tt));
         });
         if (exactLocal) return exactLocal;
 
-        // 2. Search Audius public API
+        // 2. Full query on Audius
         try {
           const res = await fetch(node + '/v1/tracks/search?query=' + encodeURIComponent(parsed.query) + '&app_name=NEONWAVE&limit=5');
           if (res.ok) {
@@ -3675,22 +3840,36 @@ Cyber Rain – Electric Horizon"></textarea>
               return normalizeAudiusTrack(json.data[0], node);
             }
           }
-        } catch (e) {
-          // ignore network error
-        }
+        } catch (e) {}
 
-        // 3. Fallback search by title only if separator was present
-        if (parsed.title && parsed.title.length >= 2 && parsed.title !== parsed.query) {
+        // 3. Simplified title-only or first-artist query on Audius
+        const altQuery = parsed.title && parsed.title.length >= 3 ? parsed.title : parsed.firstArtist;
+        if (altQuery && altQuery !== parsed.query) {
           try {
-            const res = await fetch(node + '/v1/tracks/search?query=' + encodeURIComponent(parsed.title) + '&app_name=NEONWAVE&limit=3');
+            const res = await fetch(node + '/v1/tracks/search?query=' + encodeURIComponent(altQuery) + '&app_name=NEONWAVE&limit=3');
             if (res.ok) {
               const json = await res.json();
               if (Array.isArray(json.data) && json.data.length > 0) {
-                return normalizeAudiusTrack(json.data[0], node);
+                const candidate = json.data[0];
+                const ct = (candidate.title || '').toLowerCase();
+                if (!aLower || (candidate.user && ((candidate.user.name || '').toLowerCase().includes(aLower) || ct.includes(aLower)))) {
+                  return normalizeAudiusTrack(candidate, node);
+                }
               }
             }
           } catch (e) {}
         }
+
+        // 4. Official Apple iTunes Search API (RU) fallback -> legal 30s preview + real cover art
+        const ituHits = await searchItunesRU(parsed.query, 3);
+        if (ituHits.length > 0) {
+          return ituHits[0];
+        }
+        if (parsed.title && parsed.title !== parsed.query) {
+          const ituAlt = await searchItunesRU(parsed.title + (parsed.firstArtist ? ' ' + parsed.firstArtist : ''), 3);
+          if (ituAlt.length > 0) return ituAlt[0];
+        }
+
         return null;
       }
 
@@ -3709,14 +3888,19 @@ Cyber Rain – Electric Horizon"></textarea>
         const foundTracks = [];
         const unmatched = [];
         const seen = new Set();
+        let fullCount = 0;
+        let previewCount = 0;
 
         for (let i = 0; i < lines.length; i++) {
-          box.textContent = 'Поиск на Audius: ' + (i + 1) + ' из ' + lines.length + ' (найдено ' + foundTracks.length + ')...';
+          box.textContent = 'Обработано ' + (i + 1) + ' / ' + lines.length +
+            ' · Полных: ' + fullCount + ' · 30с превью: ' + previewCount + ' · Не найдено: ' + unmatched.length;
           const match = await findBestMatchForLine(lines[i], node);
           if (match) {
             if (!seen.has(match.id)) {
               seen.add(match.id);
               foundTracks.push(match);
+              if (match.isPreview) previewCount++;
+              else fullCount++;
             }
           } else {
             unmatched.push(lines[i].raw);
@@ -3735,8 +3919,10 @@ Cyber Rain – Electric Horizon"></textarea>
         persist();
         openPlaylistId = newPl.id;
         btn.disabled = false;
-        box.innerHTML = '<strong>Готово!</strong> Найдено ' + foundTracks.length + ' из ' + lines.length +
-          (unmatched.length ? ('. Не найдено: ' + unmatched.length + ' (сохранены в плейлисте для ручного поиска).') : '.');
+        box.innerHTML = '<strong>Готово!</strong> Обработано ' + lines.length +
+          ' · Полных (Audius): ' + fullCount +
+          ' · 30с превью (iTunes RU): ' + previewCount +
+          ' · Не найдено: ' + unmatched.length + '.';
         renderAllViews();
         switchView('playlists');
         showToast('Импортировано: ' + foundTracks.length + ' из ' + lines.length);
@@ -3885,6 +4071,8 @@ Cyber Rain – Electric Horizon"></textarea>
           showToast('Моя волна запущена!');
         });
         document.getElementById('refreshTrendingBtn').addEventListener('click', () => loadAudiusTrending(true));
+        const rRuBtn = document.getElementById('refreshRuBtn');
+        if (rRuBtn) rRuBtn.addEventListener('click', () => loadRuTracks());
         document.getElementById('settingsRefreshAudiusBtn').addEventListener('click', () => loadAudiusTrending(true));
 
         // File import
@@ -4182,8 +4370,56 @@ Cyber Rain – Electric Horizon"></textarea>
           );
         });
 
+        // Attach local MP3 to unmatched track
+        const attachInput = document.getElementById('attachTrackFileInput');
+        attachInput.addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0];
+          attachInput.value = '';
+          if (!file || !pendingAttachUnmatched) return;
+          const acc = currentAccount();
+          const pl = acc.playlists.find(p => p.id === pendingAttachUnmatched.playlistId);
+          if (!pl) return;
+          const label = pendingAttachUnmatched.label;
+          const parsed = parseTrackLine(label, importLineOrder) || { title: file.name, artist: 'Локальный файл' };
+          const id = uid('loc');
+          const track = {
+            id,
+            title: parsed.title || file.name.replace(/\.[^.]+$/, ''),
+            artist: parsed.artist || 'Локальный файл',
+            genre: 'Local',
+            duration: 0,
+            source: 'local',
+            ext: (file.name.match(/(\.[^.]+)$/) || ['.mp3'])[0],
+            colorA: '#7c3aed',
+            colorB: '#10b981',
+            offlineSize: file.size || 0
+          };
+          const ok = await saveBlobToIDB(acc.id + ':' + id, file, { title: track.title });
+          if (ok) {
+            acc.offlineTracks.unshift(track);
+            pl.tracks.push(track);
+            pl.unmatched.splice(pendingAttachUnmatched.idx, 1);
+            persist();
+            renderAllViews();
+            showToast('MP3 прикреплён: ' + track.title);
+          } else {
+            showToast('Не удалось сохранить локальный файл');
+          }
+          pendingAttachUnmatched = null;
+        });
+
         // Unmatched line quick actions in playlist detail
         document.getElementById('plDetailUnmatched').addEventListener('click', (e) => {
+          const aBtn = e.target.closest('[data-attach-unmatched]');
+          if (aBtn && openPlaylistId) {
+            const idx = Number(aBtn.dataset.attachUnmatched);
+            const pl = currentAccount().playlists.find(p => p.id === openPlaylistId);
+            if (pl && pl.unmatched && pl.unmatched[idx]) {
+              pendingAttachUnmatched = { playlistId: pl.id, idx, label: pl.unmatched[idx] };
+              attachInput.click();
+            }
+            return;
+          }
           const sBtn = e.target.closest('[data-search-unmatched]');
           if (sBtn) {
             const q = sBtn.dataset.searchUnmatched;
@@ -4268,6 +4504,7 @@ Cyber Rain – Electric Horizon"></textarea>
       startVisualizer();
       registerSW();
       loadAudiusTrending(false);
+      loadRuTracks();
     })();
   </script>
 </body>
