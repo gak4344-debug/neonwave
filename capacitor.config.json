@@ -1,0 +1,15 @@
+{
+  "appId": "com.neonwave.music",
+  "appName": "NEONWAVE",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#090612",
+    "allowMixedContent": true,
+    "captureInput": true
+  }
+}
